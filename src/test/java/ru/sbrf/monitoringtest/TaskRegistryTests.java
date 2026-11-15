@@ -1,17 +1,17 @@
 package ru.sbrf.monitoringtest;
 
-import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.metamodel.EntityType;
 import jakarta.persistence.metamodel.Metamodel;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import ru.sbrf.monitoringtest.entity.card.Client;
 import ru.sbrf.monitoringtest.entity.task.CardLink;
-import ru.sbrf.monitoringtest.entity.task.ClientMonitoringTask;
+import ru.sbrf.monitoringtest.entity.task.BaseMonitoringTaskEntity;
 import ru.sbrf.monitoringtest.entity.task.SubmitClient;
 import ru.sbrf.monitoringtest.service.explorer.AnnotatedTaskEntityRepositoryExplorerImpl;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,13 +23,13 @@ class TaskRegistryTests {
     @Test
     void refusesToStartWhenTaskEntityDoesNotHaveCardLink() {
         assertThatThrownBy(() -> explorer(MissingCardLink.class))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Missing @CardLink");
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Не указана аннотация CardLink");
     }
 
     @Test
     void refusesToStartWhenTwoTaskEntitiesShareTheSameCode() {
         assertThatThrownBy(() -> explorer(SubmitClient.class, DuplicateTaskCode.class))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Duplicate taskCode SUBMIT_CLIENT");
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("не уникальный taskCode");
     }
 
     private static AnnotatedTaskEntityRepositoryExplorerImpl explorer(Class<?>... taskTypes) {
@@ -41,12 +41,21 @@ class TaskRegistryTests {
         }
         Metamodel metamodel = mock(Metamodel.class);
         when(metamodel.getEntities()).thenReturn(entities);
-        EntityManagerFactory factory = mock(EntityManagerFactory.class);
-        when(factory.getMetamodel()).thenReturn(metamodel);
-        return new AnnotatedTaskEntityRepositoryExplorerImpl(factory, new DefaultListableBeanFactory());
+        EntityManager entityManager = mock(EntityManager.class);
+        when(entityManager.getMetamodel()).thenReturn(metamodel);
+        return new AnnotatedTaskEntityRepositoryExplorerImpl(List.of(), List.of(), entityManager);
     }
 
-    private static class MissingCardLink extends ClientMonitoringTask {
+    private static class MissingCardLink extends BaseMonitoringTaskEntity<Client> {
+        @Override
+        public void setMonitoringCard(Client cardEntity) {
+        }
+
+        @Override
+        public Client getMonitoringCard() {
+            return null;
+        }
+
         @Override
         public String getTaskCode() {
             return "MISSING_CARD_LINK";
@@ -54,7 +63,7 @@ class TaskRegistryTests {
     }
 
     @CardLink(taskCode = SubmitClient.TASK_CODE, taskName = "Duplicate", cardClass = Client.class)
-    private static class DuplicateTaskCode extends ClientMonitoringTask {
+    private static class DuplicateTaskCode extends MissingCardLink {
         @Override
         public String getTaskCode() {
             return SubmitClient.TASK_CODE;

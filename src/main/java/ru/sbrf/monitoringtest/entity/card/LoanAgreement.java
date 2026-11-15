@@ -3,82 +3,115 @@ package ru.sbrf.monitoringtest.entity.card;
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
-import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
-@Getter
-@Setter
 @Entity
 @Table(name = "loan_agreement")
 @DynamicUpdate
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@SuperBuilder
 public class LoanAgreement extends BaseMonitoringCardEntity {
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "client_id", nullable = false)
-    @JsonBackReference("client-loans")
-    private Client client;
-
-    private String eksId;
-    private String kulId;
-    private String agreementNumber;
-
     @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id")
-    @JsonManagedReference("loan-conditions")
-    private List<AdditionalCondition> additionalConditions = new ArrayList<>();
-
-    @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id")
-    @JsonManagedReference("loan-subsidy-programs")
+    @Builder.Default
+    @JsonManagedReference
     private List<SubsidyProgram> subsidyPrograms = new ArrayList<>();
 
-    @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id")
-    @JsonManagedReference("loan-overdraft-periods")
-    private List<OverdraftLimitPeriod> overdraftLimitPeriodList = new ArrayList<>();
-
-    @OneToOne(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference("loan-interest-rate")
-    private InterestRateInfo interestRateInfo;
-
-    public void setAdditionalConditions(List<AdditionalCondition> additionalConditions) {
-        this.additionalConditions = additionalConditions == null ? new ArrayList<>() : additionalConditions;
-        this.additionalConditions.forEach(condition -> condition.setLoanAgreement(this));
+    public SubsidyProgram addSubsidyProgram(SubsidyProgram subsidyProgram) {
+        subsidyProgram.setLoanAgreement(this);
+        this.subsidyPrograms.add(subsidyProgram);
+        setUpdatedAt(LocalDateTime.now());
+        return subsidyProgram;
     }
 
     public void setSubsidyPrograms(List<SubsidyProgram> subsidyPrograms) {
-        this.subsidyPrograms = subsidyPrograms == null ? new ArrayList<>() : subsidyPrograms;
-        this.subsidyPrograms.forEach(program -> program.setLoanAgreement(this));
+        this.subsidyPrograms = Objects.requireNonNullElseGet(subsidyPrograms, ArrayList::new);
+        this.subsidyPrograms.forEach(child -> child.setLoanAgreement(this));
     }
 
-    public SubsidyProgram addSubsidyProgram(SubsidyProgram program) {
-        program.setLoanAgreement(this);
-        subsidyPrograms.add(program);
-        setUpdatedAt(LocalDateTime.now());
-        return program;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "client_id")
+    @JsonBackReference
+    private Client client;
+
+    @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
+    @Builder.Default
+    @JsonManagedReference
+    private List<OverdraftLimitPeriod> overdraftLimitPeriodList = new ArrayList<>();
+
+    public void setOverdraftLimitPeriodList(List<OverdraftLimitPeriod> overdraftLimitPeriodList) {
+        this.overdraftLimitPeriodList = Objects.requireNonNullElseGet(overdraftLimitPeriodList, ArrayList::new);
+        this.overdraftLimitPeriodList.forEach(child -> child.setLoanAgreement(this));
     }
 
-    public void setOverdraftLimitPeriodList(List<OverdraftLimitPeriod> periods) {
-        overdraftLimitPeriodList = periods == null ? new ArrayList<>() : periods;
-        overdraftLimitPeriodList.forEach(period -> period.setLoanAgreement(this));
-    }
+    @OneToOne(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
+    @JsonManagedReference
+    private InterestRateInfo interestRateInfo;
 
     public void setInterestRateInfo(InterestRateInfo interestRateInfo) {
         this.interestRateInfo = interestRateInfo;
-        if (interestRateInfo != null) {
-            interestRateInfo.setLoanAgreement(this);
+        if (this.interestRateInfo != null) {
+            this.interestRateInfo.setLoanAgreement(this);
         }
     }
+
+    @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
+    @Builder.Default
+    @JsonManagedReference
+    private List<InterestRateAccount> interestRateAccounts = new ArrayList<>();
+
+    public void setInterestRateAccounts(List<InterestRateAccount> interestRateAccounts) {
+        this.interestRateAccounts = Objects.requireNonNullElseGet(interestRateAccounts, ArrayList::new);
+        this.interestRateAccounts.forEach(child -> child.setLoanAgreement(this));
+    }
+
+    @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
+    @Builder.Default
+    @JsonManagedReference
+    private List<PolicyData> policyDatas = new ArrayList<>();
+
+    public void setPolicyDatas(List<PolicyData> policyDatas) {
+        this.policyDatas = Objects.requireNonNullElseGet(policyDatas, ArrayList::new);
+        this.policyDatas.forEach(child -> child.setLoanAgreement(this));
+    }
+
+    @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
+    @Builder.Default
+    @JsonManagedReference
+    private List<AdditionalCondition> additionalConditions = new ArrayList<>();
+
+    public void setAdditionalConditions(List<AdditionalCondition> additionalConditions) {
+        this.additionalConditions = Objects.requireNonNullElseGet(additionalConditions, ArrayList::new);
+        this.additionalConditions.forEach(child -> child.setLoanAgreement(this));
+    }
+
+    @Column(name = "eks_id")
+    private String eksId;
+
+    @Column(name = "kul_id")
+    private String kulId;
+
+    @Column(name = "agreement_number")
+    private String agreementNumber;
 }

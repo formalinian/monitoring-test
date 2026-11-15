@@ -17,7 +17,7 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class DivisionInfo extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "client_id", nullable = false)
-    @JsonBackReference("client-division")
+    @JsonBackReference
     private Client client;
 
     private String divisionCode;

@@ -17,7 +17,7 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class Consent extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "client_id", nullable = false)
-    @JsonBackReference("client-consents")
+    @JsonBackReference
     private Client client;
 
     private String consentType;

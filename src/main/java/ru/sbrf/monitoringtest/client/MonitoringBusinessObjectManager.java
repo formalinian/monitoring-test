@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.web.client.RestClient;
 import ru.sbrf.monitoringtest.controller.MonitoringTaskController.TaskUpdateRequest;
-import ru.sbrf.monitoringtest.controller.MonitoringTaskController.TaskUpdateResponse;
+import ru.sbrf.monitoringtest.controller.UpdateMonitoringTaskResponse;
 import ru.sbrf.monitoringtest.service.patch.ObjectDifferenceService;
 import ru.sbrf.monitoringtest.service.patch.Patch;
 
@@ -38,11 +38,11 @@ public class MonitoringBusinessObjectManager {
         return differences.getPatch(initialObject, businessObject);
     }
 
-    public TaskUpdateResponse update(String taskCode, UUID id, BusinessObjectCopies<?> copies) {
+    public UpdateMonitoringTaskResponse update(String taskCode, UUID id, BusinessObjectCopies<?> copies) {
         Patch patch = getPatch(copies.initialObject(), copies.businessObject());
         return client.patch().uri("/v2/monitoringTaskUpdate")
                 .body(new TaskUpdateRequest(id, taskCode, patch))
-                .retrieve().body(TaskUpdateResponse.class);
+                .retrieve().body(UpdateMonitoringTaskResponse.class);
     }
 
     public ObjectNode create(ObjectNode document) {

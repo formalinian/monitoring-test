@@ -1,11 +1,14 @@
 package ru.sbrf.monitoringtest.controller;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,53 +18,57 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import ru.sbrf.monitoringtest.service.PartUpdateService;
+import ru.sbrf.monitoringtest.service.ServiceException;
+import ru.sbrf.monitoringtest.service.TaskChangeService;
 import ru.sbrf.monitoringtest.service.TaskForFacadeService;
 import ru.sbrf.monitoringtest.service.TaskService;
+import ru.sbrf.monitoringtest.service.history.ChangeInitiatorInfoDto;
 import ru.sbrf.monitoringtest.service.patch.Patch;
+import ru.sbrf.monitoringtest.service.serializer.TaskSerializer;
 
 import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
 public class MonitoringTaskController {
-    private final TaskForFacadeService reader;
-    private final TaskService tasks;
-    private final PartUpdateService updates;
+    private final TaskForFacadeService taskForFacadeService;
+    private final TaskService taskService;
+    private final TaskChangeService taskChangeService;
+    private final TaskSerializer serializer;
 
-    @GetMapping("/v1/monitoringTask/{taskCode}/{id}")
-    public ObjectNode get(@PathVariable String taskCode, @PathVariable UUID id) {
-        return reader.getSerializedTaskObject(id, taskCode);
+    @GetMapping(value = "/v1/monitoringTask/{taskCode}/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public String get(@PathVariable String taskCode, @PathVariable UUID id) {
+        return taskForFacadeService.getSerializedTaskObject(id, taskCode);
     }
 
-    @PostMapping("/v1/createMonitoringTask")
+    @PostMapping(value = "/v1/createMonitoringTask", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public ObjectNode create(@RequestBody ObjectNode document) {
-        return tasks.createTask(document);
+    public String create(@RequestBody ObjectNode document) throws JsonProcessingException {
+        var task = taskService.createTask(document.path("taskCode").asText(), document, new ChangeInitiatorInfoDto());
+        return serializer.serializeTaskWithTaskCode(task);
     }
 
     @PatchMapping("/v2/monitoringTaskUpdate")
-    public TaskUpdateResponse update(@RequestBody TaskUpdateRequest request) {
-        if (request.id() == null || request.type() == null) {
-            throw new IllegalArgumentException("id and type are required");
+    public UpdateMonitoringTaskResponse update(@RequestBody TaskUpdateRequest request) {
+        return taskChangeService.updateTask(request.id(), request.type(), request.patch(), new ChangeInitiatorInfoDto());
+    }
+
+    @ExceptionHandler(ServiceException.class)
+    public ProblemDetail serviceError(ServiceException exception) {
+        HttpStatus status;
+        if (ExceptionUtils.indexOfType(exception, DataIntegrityViolationException.class) >= 0
+                || ExceptionUtils.indexOfType(exception, ConstraintViolationException.class) >= 0) {
+            status = HttpStatus.CONFLICT;
+        } else {
+            status = switch (exception.getError()) {
+                case TASK_NOT_FOUND, TASK_REPOSITORY_NOT_FOUND, REPOSITORY_NOT_FOUND -> HttpStatus.NOT_FOUND;
+                case JSON_SERIALIZING_EXCEPTION -> HttpStatus.INTERNAL_SERVER_ERROR;
+                default -> HttpStatus.BAD_REQUEST;
+            };
         }
-        updates.apply(request.id(), request.type(), request.patch());
-        return new TaskUpdateResponse(request.id(), request.type());
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ProblemDetail invalidRequest(IllegalArgumentException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
-    }
-
-    @ExceptionHandler({DataIntegrityViolationException.class, ConstraintViolationException.class})
-    public ProblemDetail constraintViolation(RuntimeException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "The update violates a database constraint");
+        return ProblemDetail.forStatusAndDetail(status, exception.getMessage());
     }
 
     public record TaskUpdateRequest(UUID id, @JsonAlias("taskCode") String type, Patch patch) {
-    }
-
-    public record TaskUpdateResponse(UUID id, String type) {
     }
 }

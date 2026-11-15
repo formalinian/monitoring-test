@@ -27,6 +27,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-web")
 	implementation("com.flipkart.zjsonpatch:zjsonpatch:0.4.14")
+	implementation("org.apache.commons:commons-lang3:3.20.0")
+	implementation("com.fasterxml.uuid:java-uuid-generator:5.1.0")
 	compileOnly("org.projectlombok:lombok:1.18.44")
 	annotationProcessor("org.projectlombok:lombok:1.18.44")
 	runtimeOnly("com.h2database:h2")

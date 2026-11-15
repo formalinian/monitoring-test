@@ -17,7 +17,7 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class FinalChange extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "subsidy_program_monitoring_id", nullable = false)
-    @JsonBackReference("task-final-change")
+    @JsonBackReference
     private SubsidyProgramMonitoring subsidyProgramMonitoring;
 
     private String decision;

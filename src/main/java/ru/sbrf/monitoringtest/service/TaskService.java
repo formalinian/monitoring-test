@@ -1,75 +1,68 @@
 package ru.sbrf.monitoringtest.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-import ru.sbrf.monitoringtest.entity.card.BaseMonitoringCardEntity;
 import ru.sbrf.monitoringtest.entity.task.BaseMonitoringTaskEntity;
-import ru.sbrf.monitoringtest.service.explorer.AnnotatedTaskEntityRepositoryExplorerImpl;
-import ru.sbrf.monitoringtest.service.explorer.AnnotatedTaskEntityRepositoryExplorerImpl.TaskRegistration;
+import ru.sbrf.monitoringtest.service.deserializer.TaskDeserializer;
+import ru.sbrf.monitoringtest.service.explorer.EntityRepositoryExplorer;
+import ru.sbrf.monitoringtest.service.explorer.RepositoryNotFoundException;
+import ru.sbrf.monitoringtest.service.history.ChangeInitiatorInfoDto;
+import ru.sbrf.monitoringtest.service.history.MonitoringTaskBoHistoryService;
 
 import java.util.UUID;
 
+import static ru.sbrf.monitoringtest.service.ServiceException.Error.OBJECT_NOT_SAVED;
+import static ru.sbrf.monitoringtest.service.ServiceException.Error.REPOSITORY_NOT_FOUND;
+import static ru.sbrf.monitoringtest.service.ServiceException.Error.UNKNOWN_TASK_CODE;
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
+@SuppressWarnings({"rawtypes", "unchecked"})
 public class TaskService {
-    private final AnnotatedTaskEntityRepositoryExplorerImpl explorer;
+    private final EntityRepositoryExplorer explorer;
     private final TaskDeserializer deserializer;
-    private final TaskSerializer serializer;
-    private final TaskForFacadeService reader;
-    private final EntityManager em;
+    private final MonitoringTaskBoHistoryService historyService;
 
-    public ObjectNode createTask(ObjectNode document) {
-        String taskCode = requiredTaskCode(document);
-        var registration = explorer.task(taskCode);
-        UUID cardId = deserializer.getMonitoringCardId(document, registration);
-        var clientPath = registration.clientPath();
-        reader.lockClient(registration.card().entityClass(), clientPath.subList(1, clientPath.size()), cardId);
-        BaseMonitoringCardEntity card = registration.card().repository().findById(cardId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Monitoring card " + cardId + " not found"));
-        var task = deserializer.deserializeTask(document, registration, card, true);
-        if (registration.repository().existsById(task.getId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Monitoring task " + task.getId() + " already exists");
-        }
-        var saved = saveAndMerge(task, registration, card, true);
-        return serializer.serializeTaskWithTaskCode(saved);
+    public BaseMonitoringTaskEntity saveTask(JsonNode taskNode) {
+        String taskCode = taskNode.get("taskCode").asText();
+        return deserializeAndSave(taskCode, taskNode);
     }
 
-    public void saveTask(ObjectNode document, BaseMonitoringTaskEntity<?> existing, TaskRegistration registration) {
-        if (!registration.taskCode().equals(requiredTaskCode(document))
-                || !existing.getId().equals(TaskDeserializer.requiredId(document, "task"))) {
-            throw new IllegalArgumentException("The taskCode and task id cannot be changed");
-        }
-        var task = deserializer.deserializeTask(document, registration, existing.getMonitoringCard(), false);
-        saveAndMerge(task, registration, existing.getMonitoringCard(), false);
+    public BaseMonitoringTaskEntity createTask(String taskCode, JsonNode taskNode, ChangeInitiatorInfoDto changeInitiatorInfoDto) {
+        BaseMonitoringTaskEntity taskEntity = deserializeAndSave(taskCode, taskNode);
+        historyService.sendCreateEvent(taskCode, taskEntity, changeInitiatorInfoDto);
+        return taskEntity;
     }
 
-    private BaseMonitoringTaskEntity<?> saveAndMerge(BaseMonitoringTaskEntity<?> task, TaskRegistration registration,
-                                                     BaseMonitoringCardEntity storedCard, boolean creating) {
-        var updatableCards = task.getUpdatableCards();
-        TaskDeserializer.attachCard(task, storedCard);
-        if (creating) {
-            em.persist(task);
+    private BaseMonitoringTaskEntity deserializeAndSave(String taskCode, JsonNode taskNode) {
+        Class<? extends BaseMonitoringTaskEntity> taskClass = getAClass(taskCode);
+        try {
+            JpaRepository<BaseMonitoringTaskEntity, UUID> repository =
+                    (JpaRepository<BaseMonitoringTaskEntity, UUID>) explorer.getMonitoringTaskRepositoryByMonitoringTaskCode(taskCode);
+            BaseMonitoringTaskEntity baseMonitoringTaskEntity = deserializer.deserializeTask(taskNode, taskClass);
+            repository.saveAndFlush(baseMonitoringTaskEntity);
+            return baseMonitoringTaskEntity;
+        } catch (RepositoryNotFoundException e) {
+            log.error("Невозможно создать задачу: репозиторий для taskCode [{}] отсутствует", taskCode, e);
+            throw new ServiceException(REPOSITORY_NOT_FOUND, e, taskCode);
+        } catch (Exception e) {
+            log.error("Ошибка сохранения объекта {}", taskClass.getSimpleName(), e);
+            throw new ServiceException(OBJECT_NOT_SAVED, e, e.getMessage());
         }
-        var saved = registration.repository().saveAndFlush(task);
-        for (BaseMonitoringCardEntity card : updatableCards) {
-            em.merge(card);
-        }
-        em.flush();
-        return saved;
     }
 
-    private static String requiredTaskCode(ObjectNode document) {
-        JsonNode taskCode = document.path("taskCode");
-        if (!taskCode.isTextual() || taskCode.textValue().isBlank()) {
-            throw new IllegalArgumentException("taskCode is required");
+    private Class<? extends BaseMonitoringTaskEntity> getAClass(String taskCode) {
+        Class<? extends BaseMonitoringTaskEntity> taskClass = explorer.getTaskClassByTaskCode(taskCode);
+        if (taskClass == null) {
+            log.error("Невозможно создать задачу: неизвестный taskCode [{}]", taskCode);
+            throw new ServiceException(UNKNOWN_TASK_CODE, taskCode);
         }
-        return taskCode.textValue();
+        return taskClass;
     }
 }

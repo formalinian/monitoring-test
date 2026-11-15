@@ -19,7 +19,7 @@ import java.math.BigDecimal;
 public class InterestRateInfo extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "loan_agreement_id", nullable = false)
-    @JsonBackReference("loan-interest-rate")
+    @JsonBackReference
     private LoanAgreement loanAgreement;
 
     private BigDecimal interestRate;

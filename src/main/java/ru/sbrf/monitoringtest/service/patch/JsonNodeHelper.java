@@ -1,122 +1,180 @@
 package ru.sbrf.monitoringtest.service.patch;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.springframework.stereotype.Component;
+import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-@Component
+@Service
+@RequiredArgsConstructor
 public class JsonNodeHelper {
-    private static final String KEY_PREFIX = "key";
-    private static final String ITEMS = "items";
-    private static final String OBJECT_ARRAY = "isObjectArray";
-    private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+    private static final String ID_FIELD_NAME_IN_OBJECT = "id";
+    private static final String KEY_PREFIX_IN_WRAPPER = "key";
+    private static final String ARRAY_NODE_ITEMS_CONTAINER = "items";
+    private static final String IS_OBJECT_ARRAY_NODE_FLAG = "isObjectArray";
+    private static final String PATH_SEPARATOR = "/";
+
+    private final DiffObjectMapperFactory diffObjectMapperFactory;
+
+    @Value("${monitoring.patch.enable-share-nodes:true}")
+    private boolean enableShareNodes;
+    private ObjectMapper objectMapper;
+
+    @PostConstruct
+    public void init() {
+        this.objectMapper = diffObjectMapperFactory.createMapper();
+    }
+
+    public void shareSameNodes(ObjectNode rootNode) {
+        if (enableShareNodes) {
+            Map<String, ObjectNode> nodeCache = new HashMap<>();
+            recursiveShare(rootNode, nodeCache);
+        }
+    }
+
+    private void recursiveShare(ObjectNode rootNode, Map<String, ObjectNode> nodeCache) {
+        rootNode.fields().forEachRemaining(entry -> {
+            JsonNode childNode = entry.getValue();
+            if (childNode.isObject()) {
+                if (childNode.has(ID_FIELD_NAME_IN_OBJECT) && !childNode.get(ID_FIELD_NAME_IN_OBJECT).isNull()) {
+                    String nodeId = childNode.get(ID_FIELD_NAME_IN_OBJECT).asText();
+                    if (!nodeCache.containsKey(nodeId)) {
+                        nodeCache.put(nodeId, (ObjectNode) childNode);
+                        recursiveShare((ObjectNode) childNode, nodeCache);
+                    } else {
+                        ObjectNode existed = nodeCache.get(nodeId);
+                        rootNode.set(entry.getKey(), existed);
+                    }
+                } else {
+                    recursiveShare((ObjectNode) childNode, nodeCache);
+                }
+            } else if (childNode.isArray()) {
+                ArrayNode arrayNode = (ArrayNode) childNode;
+                Iterator<JsonNode> elements = arrayNode.elements();
+                int index = 0;
+                while (elements.hasNext()) {
+                    JsonNode element = elements.next();
+                    if (element.isObject() && element.has(ID_FIELD_NAME_IN_OBJECT)
+                            && !element.get(ID_FIELD_NAME_IN_OBJECT).isNull()) {
+                        String nodeId = element.get(ID_FIELD_NAME_IN_OBJECT).asText();
+                        if (!nodeCache.containsKey(nodeId)) {
+                            nodeCache.put(nodeId, (ObjectNode) element);
+                            recursiveShare((ObjectNode) element, nodeCache);
+                        } else {
+                            ObjectNode existed = nodeCache.get(nodeId);
+                            arrayNode.set(index, existed);
+                        }
+                    }
+                    index++;
+                }
+            }
+        });
+    }
 
     public JsonNode wrapById(JsonNode node) {
         return wrapById(node, "root");
     }
 
-    private JsonNode wrapById(JsonNode node, String path) {
-        if (node instanceof ObjectNode object) {
-            return JSON.objectNode().set(wrapperKey(object, path), wrapFields(object, path));
-        }
-        if (node.isArray()) {
-            ObjectNode items = JSON.objectNode();
-            boolean objectArray = false;
+    public JsonNode wrapById(JsonNode node, String nodeName) {
+        if (node.isObject()) {
+            if (!node.has(ID_FIELD_NAME_IN_OBJECT)) {
+                throw new IllegalArgumentException("Отсутствует поле id в объекте: " + nodeName);
+            }
+            ObjectNode wrapper = objectMapper.createObjectNode();
+            wrapper.set(getWrapperKey(node), wrapByIdRecursive(node, nodeName + PATH_SEPARATOR));
+            return wrapper;
+        } else if (node.isArray()) {
+            Map<String, JsonNode> wrappedObjectArray = new LinkedHashMap<>();
             for (JsonNode item : node) {
-                if (item instanceof ObjectNode object) {
-                    objectArray = true;
-                    String key = wrapperKey(object, path);
-                    if (items.has(key)) {
-                        throw new IllegalArgumentException("Duplicate id in array at " + path + "/" + key);
+                if (item.isObject()) {
+                    if (!item.has(ID_FIELD_NAME_IN_OBJECT)) {
+                        throw new IllegalArgumentException("Отсутствует поле id в списке: " + nodeName);
                     }
-                    items.set(key, wrapFields(object, path + "/" + key));
+                    wrappedObjectArray.put(getWrapperKey(item), wrapByIdRecursive(item, nodeName + PATH_SEPARATOR));
                 }
             }
-            if (objectArray && items.size() != node.size()) {
-                throw new IllegalArgumentException("Mixed array at " + path);
+            ObjectNode wrapper = objectMapper.createObjectNode();
+            if (wrappedObjectArray.isEmpty()) {
+                ObjectNode wrappedArray = objectMapper.createObjectNode();
+                wrappedArray.set(getPrimitiveArrayKey(node), node);
+                wrapper.set(ARRAY_NODE_ITEMS_CONTAINER, wrappedArray);
+                wrapper.set(IS_OBJECT_ARRAY_NODE_FLAG, objectMapper.valueToTree(false));
+            } else {
+                wrapper.set(ARRAY_NODE_ITEMS_CONTAINER, objectMapper.valueToTree(wrappedObjectArray));
+                wrapper.set(IS_OBJECT_ARRAY_NODE_FLAG, objectMapper.valueToTree(true));
             }
-            if (!objectArray) {
-                items.set(primitiveArrayKey(node), node.deepCopy());
-            }
-            ObjectNode wrapper = JSON.objectNode().put(OBJECT_ARRAY, objectArray);
-            wrapper.set(ITEMS, items);
             return wrapper;
         }
         return node;
     }
 
-    private ObjectNode wrapFields(ObjectNode node, String path) {
-        ObjectNode wrapped = JSON.objectNode();
-        node.properties().forEach(field ->
-                wrapped.set(field.getKey(), wrapById(field.getValue(), path + "/" + field.getKey())));
-        return wrapped;
-    }
-
-    private String wrapperKey(ObjectNode object, String path) {
-        JsonNode id = object.get("id");
-        if (id == null || !(id.isValueNode())) {
-            throw new IllegalArgumentException("Missing or invalid id at " + path);
+    private JsonNode wrapByIdRecursive(JsonNode node, String nodeName) {
+        ObjectNode modified = objectMapper.createObjectNode();
+        for (Iterator<Map.Entry<String, JsonNode>> fields = node.fields(); fields.hasNext(); ) {
+            Map.Entry<String, JsonNode> entry = fields.next();
+            modified.set(entry.getKey(), wrapById(entry.getValue(), nodeName + entry.getKey()));
         }
-        String value = id.isNull() ? "new_" + UUID.randomUUID() : id.asText();
-        return KEY_PREFIX + value;
+        return modified;
     }
 
-    private String primitiveArrayKey(JsonNode node) {
-        var codes = new ArrayList<Integer>(node.size() + 1);
-        node.forEach(item -> codes.add(item.hashCode()));
+    private String getWrapperKey(JsonNode node) {
+        String keyValue = node.get(ID_FIELD_NAME_IN_OBJECT).isNull()
+                ? "new_" + UUID.randomUUID() : node.get(ID_FIELD_NAME_IN_OBJECT).asText();
+        return KEY_PREFIX_IN_WRAPPER + keyValue;
+    }
+
+    private String getPrimitiveArrayKey(JsonNode node) {
+        List<Integer> codes = new ArrayList<>(node.size() + 1);
+        for (JsonNode item : node) {
+            codes.add(item.hashCode());
+        }
         codes.add(node.size());
         Collections.sort(codes);
-        return KEY_PREFIX + Integer.toHexString(codes.hashCode());
-    }
-
-    public void shareSameNodes(ObjectNode wrappedRoot) {
-        share(wrappedRoot, new HashMap<>());
-    }
-
-    private JsonNode share(JsonNode node, Map<String, ObjectNode> byId) {
-        if (!(node instanceof ObjectNode object)) {
-            return node;
-        }
-        JsonNode id = object.get("id");
-        if (id != null && !id.isNull()) {
-            ObjectNode first = byId.putIfAbsent(id.asText(), object);
-            if (first != null) {
-                return first;
-            }
-        }
-        object.properties().forEach(field -> field.setValue(share(field.getValue(), byId)));
-        return object;
+        return KEY_PREFIX_IN_WRAPPER + Integer.toHexString(codes.hashCode());
     }
 
     public JsonNode unwrapById(JsonNode node) {
-        if (!(node instanceof ObjectNode object)) {
-            return node;
-        }
-        if (object.path(OBJECT_ARRAY).isBoolean() && object.get(ITEMS) instanceof ObjectNode items) {
-            if (!object.get(OBJECT_ARRAY).booleanValue()) {
-                return items.elements().next();
+        if (node.isObject()) {
+            if (node.has(ARRAY_NODE_ITEMS_CONTAINER) && node.has(IS_OBJECT_ARRAY_NODE_FLAG)) {
+                ArrayNode restoredArray = objectMapper.createArrayNode();
+                ObjectNode items = (ObjectNode) node.get(ARRAY_NODE_ITEMS_CONTAINER);
+                for (Iterator<Map.Entry<String, JsonNode>> it = items.fields(); it.hasNext(); ) {
+                    Map.Entry<String, JsonNode> entry = it.next();
+                    if (node.get(IS_OBJECT_ARRAY_NODE_FLAG).asBoolean()) {
+                        restoredArray.add(unwrapById(entry.getValue()));
+                    } else {
+                        restoredArray = (ArrayNode) entry.getValue();
+                    }
+                }
+                return restoredArray;
             }
-            var array = JSON.arrayNode();
-            items.elements().forEachRemaining(item -> array.add(unwrapById(item)));
-            return array;
-        }
-        ObjectNode restored = JSON.objectNode();
-        for (var field : object.properties()) {
-            String name = field.getKey();
-            JsonNode value = field.getValue();
-            if (name.startsWith(KEY_PREFIX) && value.isObject() && value.has("id")) {
-                restored.setAll((ObjectNode) unwrapById(value));
-            } else {
-                restored.set(name, unwrapById(value));
+            ObjectNode restoredObject = objectMapper.createObjectNode();
+            for (Iterator<Map.Entry<String, JsonNode>> it = node.fields(); it.hasNext(); ) {
+                Map.Entry<String, JsonNode> entry = it.next();
+                String fieldName = entry.getKey();
+                JsonNode value = entry.getValue();
+                if (fieldName.startsWith(KEY_PREFIX_IN_WRAPPER)) {
+                    JsonNode restoredValue = unwrapById(value);
+                    restoredObject.setAll((ObjectNode) restoredValue);
+                } else {
+                    restoredObject.set(fieldName, unwrapById(value));
+                }
             }
+            return restoredObject;
         }
-        return restored;
+        return node;
     }
 }

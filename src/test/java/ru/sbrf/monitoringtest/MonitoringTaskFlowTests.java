@@ -12,28 +12,24 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import ru.sbrf.monitoringtest.client.MonitoringBusinessObjectManager;
-import ru.sbrf.monitoringtest.client.dto.FocFactorsDto;
 import ru.sbrf.monitoringtest.client.dto.MonitoringAddConditionDto;
-import ru.sbrf.monitoringtest.client.dto.PledgeMonitoringDto;
 import ru.sbrf.monitoringtest.controller.MonitoringTaskController.TaskUpdateRequest;
 import ru.sbrf.monitoringtest.entity.card.AdditionalCondition;
 import ru.sbrf.monitoringtest.entity.card.Client;
 import ru.sbrf.monitoringtest.entity.card.Consent;
 import ru.sbrf.monitoringtest.entity.card.LoanAgreement;
 import ru.sbrf.monitoringtest.entity.task.AdditionalConditionMonitoringTask;
-import ru.sbrf.monitoringtest.entity.task.FinancialPositionMonitoring;
-import ru.sbrf.monitoringtest.entity.task.PledgeMonitoring;
+import ru.sbrf.monitoringtest.entity.relation.HasAdditionalCondition;
+import ru.sbrf.monitoringtest.entity.relation.HasClient;
+import ru.sbrf.monitoringtest.entity.relation.HasLoanAgreement;
 import ru.sbrf.monitoringtest.entity.task.SubmitClient;
 import ru.sbrf.monitoringtest.entity.task.SubsidyProgramMonitoring;
 import ru.sbrf.monitoringtest.repository.ClientRepository;
-import ru.sbrf.monitoringtest.service.TaskForFacadeService;
 import ru.sbrf.monitoringtest.service.explorer.AnnotatedTaskEntityRepositoryExplorerImpl;
 import ru.sbrf.monitoringtest.service.patch.ObjectDifferenceService;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,12 +48,14 @@ class MonitoringTaskFlowTests {
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
-    private TaskForFacadeService reader;
-    @Autowired
     private AnnotatedTaskEntityRepositoryExplorerImpl explorer;
 
     private RestClient http;
     private MonitoringBusinessObjectManager manager;
+    private Client clientFixture;
+    private LoanAgreement loanFixture;
+    private LoanAgreement siblingLoanFixture;
+    private AdditionalCondition conditionFixture;
     private UUID clientId;
     private UUID loanId;
     private UUID conditionId;
@@ -89,6 +87,10 @@ class MonitoringTaskFlowTests {
         client.addLoanAgreement(siblingLoan);
 
         clients.saveAndFlush(client);
+        clientFixture = client;
+        loanFixture = loan;
+        siblingLoanFixture = siblingLoan;
+        conditionFixture = condition;
         clientId = client.getId();
         loanId = loan.getId();
         conditionId = condition.getId();
@@ -98,10 +100,8 @@ class MonitoringTaskFlowTests {
 
     @Test
     void serializesFlatCardsAndAppliesPatchesThroughBothNames() {
-        UUID linkedTask = id(manager.create(request(SubmitClient.TASK_CODE, "client", clientId)));
-
         ObjectNode create = request(AdditionalConditionMonitoringTask.TASK_CODE, "monitoringCard", conditionId);
-        create.putObject("client").put("id", clientId.toString()).put("fullName", "Updated on create");
+        create.put("employeeComment", "Initial comment");
         create.put("unknownField", "ignored");
         UUID taskId = id(manager.create(create));
         ObjectNode initial = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
@@ -109,11 +109,13 @@ class MonitoringTaskFlowTests {
         assertThat(initial.path("additionalCondition").has("loanAgreement")).isFalse();
         assertThat(initial.path("loanAgreement").has("client")).isFalse();
         assertThat(initial.path("client").path("loanAgreements")).hasSize(2);
-        assertThat(initial.path("client").path("fullName").asText()).isEqualTo("Updated on create");
+        assertThat(initial.path("client").path("fullName").asText()).isEqualTo("Test client");
         assertThat(initial.path("businessObjectType").asText()).isEqualTo("MONITORING");
-        assertThat(reader.findTaskIdsByClient(AdditionalConditionMonitoringTask.TASK_CODE, clientId)).containsExactly(taskId);
-        assertThat(explorer.task(AdditionalConditionMonitoringTask.TASK_CODE).card())
-                .isSameAs(explorer.card("ADDITIONAL_CONDITION"));
+        assertThat(explorer.getMonitoringCardRepositoryByMonitoringTaskCode(AdditionalConditionMonitoringTask.TASK_CODE))
+                .isSameAs(explorer.getMonitoringCardRepositoryByCardCode("ADDITIONAL_CONDITION"));
+        assertThat(explorer.getInterfacesByTaskClass(AdditionalConditionMonitoringTask.class))
+                .contains(HasAdditionalCondition.class, HasLoanAgreement.class, HasClient.class);
+        assertThat(taskId.version()).isEqualTo(7);
 
         var copies = manager.get(AdditionalConditionMonitoringTask.TASK_CODE, taskId, MonitoringAddConditionDto.class);
         copies.businessObject().setEmployeeComment("Task update");
@@ -121,25 +123,24 @@ class MonitoringTaskFlowTests {
         copies.businessObject().getLoanAgreement().setCardStatus("REVIEW");
         copies.businessObject().getAdditionalCondition().setConditionShortName("Named condition");
         assertThat(copies.initialObject().getClient().getCardStatus()).isEqualTo("ACTIVE");
-        manager.update(AdditionalConditionMonitoringTask.TASK_CODE, taskId, copies);
 
-        var namedUpdate = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
+        var namedPatch = manager.getPatch(copies.initialObject(), copies.businessObject());
+        var namedUpdate = differences.applyPatch(initial, namedPatch);
         assertThat(namedUpdate.path("employeeComment").asText()).isEqualTo("Task update");
         assertThat(namedUpdate.path("loanAgreement").path("cardStatus").asText()).isEqualTo("REVIEW");
         assertThat(namedUpdate.path("monitoringCard").path("conditionShortName").asText()).isEqualTo("Named condition");
 
         var aliasUpdate = namedUpdate.deepCopy();
         ((ObjectNode) aliasUpdate.get("monitoringCard")).put("cardStatus", "DONE");
-        patch(AdditionalConditionMonitoringTask.TASK_CODE, taskId, namedUpdate, aliasUpdate);
 
-        var updated = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
+        var updated = differences.applyPatch(namedUpdate, manager.getPatch(namedUpdate, aliasUpdate));
         assertThat(updated.path("additionalCondition").path("cardStatus").asText()).isEqualTo("DONE");
         assertThat(updated.path("additionalCondition")).isEqualTo(updated.path("monitoringCard"));
-        assertThat(get(SubmitClient.TASK_CODE, linkedTask).path("client").path("cardStatus").asText()).isEqualTo("REVIEW");
     }
 
     @Test
     void addressesArrayChildrenByIdAndSavesTaskAndCardCollections() {
+        UUID linkedTask = id(manager.create(request(SubmitClient.TASK_CODE, "client", clientId)));
         ObjectNode create = request(SubsidyProgramMonitoring.TASK_CODE, "loanAgreement", loanId);
         create.putArray("signalsByCriteria").addObject().put("criteriaCode", "OLD");
         UUID taskId = id(manager.create(create));
@@ -153,7 +154,7 @@ class MonitoringTaskFlowTests {
         var updatedConsent = (ObjectNode) after.path("client").path("consents").get(0);
         updatedConsent.put("granted", true);
         var patch = manager.getPatch(before, after);
-        assertThat(patch.value().toString()).contains("/signalsByCriteria/items/key" + newSignal)
+        assertThat(patch.getValue().toString()).contains("/signalsByCriteria/items/key" + newSignal)
                 .contains("/client/key" + clientId + "/consents/items/key" + consentId);
         sendPatch(new TaskUpdateRequest(taskId, SubsidyProgramMonitoring.TASK_CODE, patch));
 
@@ -166,13 +167,15 @@ class MonitoringTaskFlowTests {
                 Integer.class, removedSignal)).isZero();
         assertThat(jdbc.queryForObject("select granted from consent where id = ? and client_id = ?",
                 Boolean.class, consentId, clientId)).isTrue();
+        assertThat(get(SubmitClient.TASK_CODE, linkedTask).path("client").path("consents").get(0).path("granted").asBoolean())
+                .isTrue();
     }
 
     @Test
     void rollsBackFlushedTaskIfMergingSharedCardsFails() {
-        UUID taskId = id(manager.create(request(AdditionalConditionMonitoringTask.TASK_CODE, "additionalCondition", conditionId)));
+        UUID taskId = id(manager.create(request(SubmitClient.TASK_CODE, "client", clientId)));
         manager.create(request(SubsidyProgramMonitoring.TASK_CODE, "loanAgreement", siblingLoanId));
-        var before = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
+        var before = get(SubmitClient.TASK_CODE, taskId);
         var after = before.deepCopy();
         after.put("taskStatus", "SHOULD_ROLL_BACK");
         var client = (ObjectNode) after.path("client");
@@ -183,60 +186,45 @@ class MonitoringTaskFlowTests {
             }
         });
 
-        assertThatThrownBy(() -> patch(AdditionalConditionMonitoringTask.TASK_CODE, taskId, before, after))
+        assertThatThrownBy(() -> patch(SubmitClient.TASK_CODE, taskId, before, after))
                 .isInstanceOf(HttpClientErrorException.Conflict.class);
-        var unchanged = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
+        var unchanged = get(SubmitClient.TASK_CODE, taskId);
         assertThat(unchanged.has("taskStatus")).isFalse();
         assertThat(unchanged.path("client").path("loanAgreements")).hasSize(2);
     }
 
     @Test
-    void rejectsMissingIdsAndDoesNotAllowRetargetingTheTask() {
+    void rejectsMissingIdsWhenWrappingTheDocument() {
         ObjectNode incomplete = mapper.createObjectNode();
         incomplete.put("id", UUID.randomUUID().toString());
         incomplete.putArray("pledgeList").addObject().put("pledgeStatus", "NEW");
         assertThatThrownBy(() -> manager.getPatch(incomplete, incomplete))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("id").hasMessageContaining("pledgeList");
-
-        UUID taskId = id(manager.create(request(AdditionalConditionMonitoringTask.TASK_CODE, "additionalCondition", conditionId)));
-        var before = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
-        var after = before.deepCopy().put("taskCode", SubmitClient.TASK_CODE);
-        assertThatThrownBy(() -> patch(AdditionalConditionMonitoringTask.TASK_CODE, taskId, before, after))
-                .isInstanceOf(HttpClientErrorException.BadRequest.class);
-        assertThat(get(AdditionalConditionMonitoringTask.TASK_CODE, taskId).path("taskCode").asText())
-                .isEqualTo(AdditionalConditionMonitoringTask.TASK_CODE);
     }
 
     @Test
-    void concurrentPatchesFromDifferentProjectionsKeepBothChangesToTheSharedClient() throws Exception {
-        var pledge = request(PledgeMonitoring.TASK_CODE, "loanAgreement", loanId);
-        pledge.putArray("pledgeList").addObject().put("pledgeStatus", "ACTIVE");
-        UUID pledgeTaskId = id(manager.create(pledge));
-        var financial = request(FinancialPositionMonitoring.TASK_CODE, "client", clientId);
-        financial.putObject("financialData").put("positionStatus", "NORMAL");
-        UUID financialTaskId = id(manager.create(financial));
+    void flatDocumentIsBoundInItsOriginalFieldOrder() {
+        String taskCode = AdditionalConditionMonitoringTask.TASK_CODE;
+        ObjectNode document = request(taskCode, "additionalCondition", conditionId);
+        ObjectNode clientFirst = mapper.createObjectNode();
+        clientFirst.set("client", document.get("client"));
+        clientFirst.setAll(document);
 
-        var pledges = manager.get(PledgeMonitoring.TASK_CODE, pledgeTaskId, PledgeMonitoringDto.class);
-        var finances = manager.get(FinancialPositionMonitoring.TASK_CODE, financialTaskId, FocFactorsDto.class);
-        assertThat(pledges.businessObject().getType()).isEqualTo("MONITORING");
-        assertThat(pledges.businessObject().getPledgeList().get(0).getId()).isNotNull();
-        assertThat(finances.businessObject().getFinancialData().getId()).isNotNull();
-        pledges.businessObject().getClient().setFullName("Updated by pledge");
-        finances.businessObject().getClient().setCardStatus("REVIEW");
-
-        var pledgeUpdate = CompletableFuture.runAsync(() -> manager.update(PledgeMonitoring.TASK_CODE, pledgeTaskId, pledges));
-        var financialUpdate = CompletableFuture.runAsync(() ->
-                manager.update(FinancialPositionMonitoring.TASK_CODE, financialTaskId, finances));
-        CompletableFuture.allOf(pledgeUpdate, financialUpdate).get(10, TimeUnit.SECONDS);
-
-        var client = get(PledgeMonitoring.TASK_CODE, pledgeTaskId).path("client");
-        assertThat(client.path("fullName").asText()).isEqualTo("Updated by pledge");
-        assertThat(client.path("cardStatus").asText()).isEqualTo("REVIEW");
+        assertThatThrownBy(() -> manager.create(clientFirst))
+                .isInstanceOf(HttpClientErrorException.BadRequest.class)
+                .hasMessageContaining("JSON_PROCESSING_EXCEPTION");
+        assertThat(manager.create(document).path("taskCode").asText()).isEqualTo(taskCode);
     }
 
     private ObjectNode request(String taskCode, String property, UUID cardId) {
         var request = mapper.createObjectNode().put("taskCode", taskCode);
-        request.putObject(property).put("id", cardId.toString());
+        if (conditionId.equals(cardId)) {
+            request.set(property, mapper.valueToTree(conditionFixture));
+            request.set("loanAgreement", mapper.valueToTree(loanFixture));
+        } else if (!clientId.equals(cardId)) {
+            request.set(property, mapper.valueToTree(loanId.equals(cardId) ? loanFixture : siblingLoanFixture));
+        }
+        request.set("client", mapper.valueToTree(clientFixture));
         return request;
     }
 

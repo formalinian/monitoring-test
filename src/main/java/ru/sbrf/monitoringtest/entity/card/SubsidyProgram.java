@@ -17,7 +17,7 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class SubsidyProgram extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "loan_agreement_id", nullable = false)
-    @JsonBackReference("loan-subsidy-programs")
+    @JsonBackReference
     private LoanAgreement loanAgreement;
 
     private String gpCode;

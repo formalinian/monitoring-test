@@ -20,7 +20,7 @@ import java.time.LocalDate;
 public class OverdraftLimitPeriod extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "loan_agreement_id", nullable = false)
-    @JsonBackReference("loan-overdraft-periods")
+    @JsonBackReference
     private LoanAgreement loanAgreement;
 
     private LocalDate startDate;

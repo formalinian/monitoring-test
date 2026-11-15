@@ -17,7 +17,7 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class SignalByCriteria extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "subsidy_program_monitoring_id", nullable = false)
-    @JsonBackReference("task-signals")
+    @JsonBackReference
     private SubsidyProgramMonitoring subsidyProgramMonitoring;
 
     private String criteriaCode;

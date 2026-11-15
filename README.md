@@ -9,27 +9,59 @@ Java 17, Gradle 8.8, Spring Boot 3.5.16 и локальная H2 в памяти
 
 ## Пример POST, GET и PATCH
 
-Демонстрационный клиент имеет два договора, у первого есть дополнительное условие. При создании БО можно передать идентификатор существующей карточки через `monitoringCard` или её именованное свойство. Переданные поля карточки накладываются на сохранённый граф.
+Демонстрационный клиент имеет два договора, у первого есть дополнительное условие. Десериализатор передаёт документ Jackson с исходным порядком полей. В примере поставьте карточку допусловия перед договором, а договор перед клиентом, чтобы делегирующие сеттеры могли восстановить связи.
 
 ```powershell
 $url = 'http://127.0.0.1:8080'
 $code = 'ADDITIONAL_CONDITION_MONITORING'
-$created = Invoke-RestMethod "$url/v1/createMonitoringTask" -Method Post -ContentType 'application/json' -Body (@{
+$condition = @{
+    id = '00000000-0000-4000-8000-000000000021'
+    conditionShortName = 'Demo condition'
+    cardStatus = 'ACTIVE'
+}
+$loan = @{
+    id = '00000000-0000-4000-8000-000000000011'
+    agreementNumber = 'DEMO-01'
+    cardStatus = 'ACTIVE'
+    additionalConditions = @($condition)
+}
+$client = @{
+    id = '00000000-0000-4000-8000-000000000001'
+    fullName = 'Demo Client'
+    epkId = 'DEMO-CLIENT'
+    cardStatus = 'ACTIVE'
+    loanAgreements = @($loan, @{
+        id = '00000000-0000-4000-8000-000000000012'
+        agreementNumber = 'DEMO-02'
+        cardStatus = 'ACTIVE'
+    })
+}
+$created = Invoke-RestMethod "$url/v1/createMonitoringTask" -Method Post -ContentType 'application/json' -Body ([ordered]@{
     taskCode = $code
     taskStatus = 'NEW'
-    monitoringCard = @{ id = '00000000-0000-4000-8000-000000000021' }
-} | ConvertTo-Json)
+    additionalCondition = $condition
+    monitoringCard = $condition
+    loanAgreement = $loan
+    client = $client
+} | ConvertTo-Json -Depth 12)
 
 $task = Invoke-RestMethod "$url/v1/monitoringTask/$code/$($created.id)"
 
+$submitCode = 'SUBMIT_CLIENT'
+$submit = Invoke-RestMethod "$url/v1/createMonitoringTask" -Method Post -ContentType 'application/json' -Body (@{
+    taskCode = $submitCode
+    taskStatus = 'NEW'
+    client = $client
+} | ConvertTo-Json -Depth 12)
+
 Invoke-RestMethod "$url/v2/monitoringTaskUpdate" -Method Patch -ContentType 'application/json' -Body (@{
-    id = $task.id
-    type = $code
+    id = $submit.id
+    type = $submitCode
     patch = @{
         meta = @{ version = 'V2_WRAPPED_BY_ID' }
         value = @(
-            @{ op = 'replace'; path = "/key$($task.id)/taskStatus"; value = 'DONE' }
-            @{ op = 'replace'; path = "/key$($task.id)/monitoringCard/key$($task.monitoringCard.id)/cardStatus"; value = 'REVIEW' }
+            @{ op = 'replace'; path = "/key$($submit.id)/taskStatus"; value = 'DONE' }
+            @{ op = 'replace'; path = "/key$($submit.id)/monitoringCard/key$($submit.monitoringCard.id)/cardStatus"; value = 'REVIEW' }
         )
     }
 } | ConvertTo-Json -Depth 8)
@@ -37,6 +69,10 @@ Invoke-RestMethod "$url/v2/monitoringTaskUpdate" -Method Patch -ContentType 'app
 Invoke-RestMethod "$url/v1/monitoringTask/$code/$($task.id)"
 ```
 
-В GET узлы `additionalCondition`, `monitoringCard`, `loanAgreement` и `client` находятся на корне. После PATCH значение `cardStatus` будет одинаковым в `monitoringCard` и `additionalCondition`. Для объектов в массивах сегмент пути имеет вид `/имяМассива/items/key<id>`.
+В GET задачи допусловия узлы `additionalCondition`, `monitoringCard`, `loanAgreement` и `client` находятся на корне. Последний GET покажет `client.cardStatus = REVIEW`, записанный через `monitoringCard` другого БО. Для объектов в массивах сегмент пути имеет вид `/имяМассива/items/key<id>`.
 
-В стенде есть три БО с фотографий и пять подтипов из описания. Реквизиты дочерних сущностей и коды подтипов, которые не видны на фотографиях, заданы для локального воспроизведения. `MonitoringBusinessObjectManager` читает две независимые копии DTO и отправляет diff через HTTP. Локальная реализация `V2_WRAPPED_BY_ID` использует zjsonpatch 0.4.14. Имена свойств обёртки массива и HTTP-форматы восстановлены по доступным фрагментам.
+У PATCH задачи допусловия воспроизводится зависимость от порядка полей. Если Jackson вызывает `setClient` раньше `setLoanAgreement`, привязка клиента падает на пустой ссылке на договор.
+
+По фотографиям перенесены `AdditionalConditionMonitoringTask`, `SubsidyProgramMonitoring` и `SubmitClient`, а также операции с ними и графом карточек. В `TaskService` POST сохраняет БО, а на пути PATCH `PartUpdateService` после сохранения БО отдельно вызывает `merge` карточек.
+
+HTTP-обвязка, клиент для локального вызова БО, адаптер UUIDv7 и типы, чей исходный код отсутствует на снимках, реализованы в стенде. Сервис истории служит локальной заглушкой. Имена полей обёртки массива `items` и `isObjectArray` восстановлены по использованию на снимках.
