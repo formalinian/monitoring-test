@@ -27,9 +27,12 @@ import ru.sbrf.monitoringtest.entity.task.SubsidyProgramMonitoring;
 import ru.sbrf.monitoringtest.repository.ClientRepository;
 import ru.sbrf.monitoringtest.service.explorer.AnnotatedTaskEntityRepositoryExplorerImpl;
 import ru.sbrf.monitoringtest.service.patch.ObjectDifferenceService;
+import ru.sbrf.monitoringtest.service.patch.DiffObjectMapperFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -130,12 +133,23 @@ class MonitoringTaskFlowTests {
         assertThat(namedUpdate.path("loanAgreement").path("cardStatus").asText()).isEqualTo("REVIEW");
         assertThat(namedUpdate.path("monitoringCard").path("conditionShortName").asText()).isEqualTo("Named condition");
 
-        var aliasUpdate = namedUpdate.deepCopy();
-        ((ObjectNode) aliasUpdate.get("monitoringCard")).put("cardStatus", "DONE");
+        sendPatch(new TaskUpdateRequest(taskId, AdditionalConditionMonitoringTask.TASK_CODE, namedPatch));
+        var saved = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
+        assertThat(saved.path("employeeComment").asText()).isEqualTo("Task update");
+        assertThat(saved.path("client").path("cardStatus").asText()).isEqualTo("REVIEW");
+        assertThat(saved.path("loanAgreement").path("cardStatus").asText()).isEqualTo("REVIEW");
+        assertThat(saved.path("monitoringCard").path("conditionShortName").asText()).isEqualTo("Named condition");
 
-        var updated = differences.applyPatch(namedUpdate, manager.getPatch(namedUpdate, aliasUpdate));
+        var aliasUpdate = saved.deepCopy();
+        ((ObjectNode) aliasUpdate.get("monitoringCard")).put("cardStatus", "DONE");
+        patch(AdditionalConditionMonitoringTask.TASK_CODE, taskId, saved, aliasUpdate);
+        var updated = get(AdditionalConditionMonitoringTask.TASK_CODE, taskId);
         assertThat(updated.path("additionalCondition").path("cardStatus").asText()).isEqualTo("DONE");
         assertThat(updated.path("additionalCondition")).isEqualTo(updated.path("monitoringCard"));
+        assertThat(jdbc.queryForObject("select loan_agreement_id from additional_condition where id = ?",
+                UUID.class, conditionId)).isEqualTo(loanId);
+        assertThat(jdbc.queryForList("select id from loan_agreement where client_id = ?", UUID.class, clientId))
+                .containsExactlyInAnyOrder(loanId, siblingLoanId);
     }
 
     @Test
@@ -203,17 +217,90 @@ class MonitoringTaskFlowTests {
     }
 
     @Test
-    void flatDocumentIsBoundInItsOriginalFieldOrder() {
-        String taskCode = AdditionalConditionMonitoringTask.TASK_CODE;
-        ObjectNode document = request(taskCode, "additionalCondition", conditionId);
-        ObjectNode clientFirst = mapper.createObjectNode();
-        clientFirst.set("client", document.get("client"));
-        clientFirst.setAll(document);
+    void createsTasksInEveryOrderOfFlatCardProperties() {
+        assertCardOrders(AdditionalConditionMonitoringTask.TASK_CODE, "additionalCondition", conditionId,
+                List.of("client", "monitoringCard", "loanAgreement", "additionalCondition"));
+        assertCardOrders(SubsidyProgramMonitoring.TASK_CODE, "loanAgreement", loanId,
+                List.of("client", "monitoringCard", "loanAgreement"));
+        assertCardOrders(SubmitClient.TASK_CODE, "client", clientId, List.of("client", "monitoringCard"));
+    }
 
-        assertThatThrownBy(() -> manager.create(clientFirst))
-                .isInstanceOf(HttpClientErrorException.BadRequest.class)
-                .hasMessageContaining("JSON_PROCESSING_EXCEPTION");
-        assertThat(manager.create(document).path("taskCode").asText()).isEqualTo(taskCode);
+    private void assertCardOrders(String taskCode, String primary, UUID cardId, List<String> properties) {
+        var cards = request(taskCode, primary, cardId);
+        cards.set("monitoringCard", cards.get(primary));
+        fieldOrders(properties).forEach(order -> {
+            var document = mapper.createObjectNode().put("taskCode", taskCode);
+            order.forEach(property -> document.set(property, cards.get(property)));
+            var created = manager.create(document);
+            for (String property : properties) {
+                assertThat(id(created.path(property))).as("%s %s", taskCode, order).isEqualTo(id(cards.path(property)));
+            }
+            assertThat(created.path("client").path("loanAgreements")).hasSize(2);
+            assertThat(id(get(taskCode, id(created)).path(primary))).isEqualTo(cardId);
+        });
+    }
+
+    private static Stream<List<String>> fieldOrders(List<String> properties) {
+        if (properties.isEmpty()) {
+            return Stream.of(List.of());
+        }
+        return properties.stream().flatMap(first -> {
+            var rest = new ArrayList<>(properties);
+            rest.remove(first);
+            return fieldOrders(rest).map(order -> Stream.concat(Stream.of(first), order.stream()).toList());
+        });
+    }
+
+    @Test
+    void settersBuildOnlyMissingOwnersAndCanClearExistingLinks() {
+        var task = new AdditionalConditionMonitoringTask();
+        task.setClient(null);
+        task.setLoanAgreement(null);
+        assertThat(task.getMonitoringCard()).isNull();
+        assertThat(task.getLoanAgreement()).isNull();
+        assertThat(task.getClient()).isNull();
+
+        task.setClient(clientFixture);
+        var condition = task.getAdditionalCondition();
+        var loan = task.getLoanAgreement();
+        assertThat(loan.getClient()).isSameAs(clientFixture);
+        task.setClient(null);
+        assertThat(task.getLoanAgreement()).isSameAs(loan);
+        assertThat(task.getClient()).isNull();
+        task.setLoanAgreement(null);
+        assertThat(task.getAdditionalCondition()).isSameAs(condition);
+        assertThat(task.getLoanAgreement()).isNull();
+    }
+
+    @Test
+    void mergingReplacesCollectionsAndPreservesOwningReferences() throws Exception {
+        var input = new DiffObjectMapperFactory().createMapper();
+        var document = request(SubmitClient.TASK_CODE, "client", clientId);
+        document.set("monitoringCard", document.get("client").deepCopy());
+        var task = input.treeToValue(document, SubmitClient.class);
+        assertThat(task.getMonitoringCard()).isSameAs(task.getClient());
+        assertThat(task.getClient().getLoanAgreements()).hasSize(2);
+        assertThat(task.getClient().getConsents()).hasSize(1);
+        assertThat(task.getClient().getConsents().get(0).getClient()).isSameAs(task.getClient());
+        task.getClient().getLoanAgreements().forEach(loan -> assertThat(loan.getClient()).isSameAs(task.getClient()));
+
+        var alias = (ObjectNode) document.get("monitoringCard");
+        alias.putArray("consents");
+        var cleared = input.treeToValue(document, SubmitClient.class);
+        assertThat(cleared.getClient().getConsents()).isEmpty();
+        assertThat(cleared.getClient().getLoanAgreements()).hasSize(2);
+    }
+
+    @Test
+    void explicitNullClearsCardFieldsAndCardReferences() throws Exception {
+        var input = new DiffObjectMapperFactory().createMapper();
+        var document = request(AdditionalConditionMonitoringTask.TASK_CODE, "additionalCondition", conditionId);
+        document.putObject("monitoringCard").put("id", conditionId.toString()).putNull("cardStatus");
+        var task = input.treeToValue(document, AdditionalConditionMonitoringTask.class);
+        assertThat(task.getAdditionalCondition().getCardStatus()).isNull();
+        assertThat(task.getClient().getId()).isEqualTo(clientId);
+        document.putNull("monitoringCard");
+        assertThat(input.treeToValue(document, AdditionalConditionMonitoringTask.class).getMonitoringCard()).isNull();
     }
 
     private ObjectNode request(String taskCode, String property, UUID cardId) {

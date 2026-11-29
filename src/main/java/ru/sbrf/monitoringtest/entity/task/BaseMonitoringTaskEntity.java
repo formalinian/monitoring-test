@@ -2,6 +2,7 @@ package ru.sbrf.monitoringtest.entity.task;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonMerge;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.MappedSuperclass;
@@ -47,6 +48,7 @@ public abstract class BaseMonitoringTaskEntity<T extends BaseMonitoringCardEntit
     public abstract void setMonitoringCard(T cardEntity);
 
     @JsonProperty("monitoringCard")
+    @JsonMerge
     public abstract T getMonitoringCard();
 
     @JsonProperty("taskCode")

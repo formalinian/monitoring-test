@@ -9,7 +9,7 @@ Java 17, Gradle 8.8, Spring Boot 3.5.16 и локальная H2 в памяти
 
 ## Пример POST, GET и PATCH
 
-Демонстрационный клиент имеет два договора, у первого есть дополнительное условие. Десериализатор передаёт документ Jackson с исходным порядком полей. В примере поставьте карточку допусловия перед договором, а договор перед клиентом, чтобы делегирующие сеттеры могли восстановить связи.
+Демонстрационный клиент имеет два договора, у первого есть дополнительное условие. В POST карточки можно передавать в любом порядке, в том числе начинать с клиента.
 
 ```powershell
 $url = 'http://127.0.0.1:8080'
@@ -36,13 +36,13 @@ $client = @{
         cardStatus = 'ACTIVE'
     })
 }
-$created = Invoke-RestMethod "$url/v1/createMonitoringTask" -Method Post -ContentType 'application/json' -Body ([ordered]@{
+$created = Invoke-RestMethod "$url/v1/createMonitoringTask" -Method Post -ContentType 'application/json' -Body (@{
     taskCode = $code
     taskStatus = 'NEW'
+    client = $client
     additionalCondition = $condition
     monitoringCard = $condition
     loanAgreement = $loan
-    client = $client
 } | ConvertTo-Json -Depth 12)
 
 $task = Invoke-RestMethod "$url/v1/monitoringTask/$code/$($created.id)"
@@ -71,7 +71,9 @@ Invoke-RestMethod "$url/v1/monitoringTask/$code/$($task.id)"
 
 В GET задачи допусловия узлы `additionalCondition`, `monitoringCard`, `loanAgreement` и `client` находятся на корне. Последний GET покажет `client.cardStatus = REVIEW`, записанный через `monitoringCard` другого БО. Для объектов в массивах сегмент пути имеет вид `/имяМассива/items/key<id>`.
 
-У PATCH задачи допусловия воспроизводится зависимость от порядка полей. Если Jackson вызывает `setClient` раньше `setLoanAgreement`, привязка клиента падает на пустой ссылке на договор.
+Для POST и документа после PATCH свойства карточек используют `@JsonMerge`. Если первым приходит клиент, делегирующие сеттеры создают недостающие условие и договор. Jackson затем заполняет эти экземпляры из остальных фрагментов. Каждый интерфейс `Has*` описывает переход к ближайшей карточке, а остальные переходы наследует.
+
+Геттеры безопасно возвращают `null` при отсутствии карточки. Сеттер с аргументом `null` очищает существующую связь и создаёт промежуточную карточку только при передаче непустого значения. Явный `null` в JSON очищает соответствующее свойство. Для согласованного документа повторные представления карточки должны содержать один и тот же `id`. Перепривязка через одно из двух имён требует согласования ссылок на стороне PATCH V2.
 
 По фотографиям перенесены `AdditionalConditionMonitoringTask`, `SubsidyProgramMonitoring` и `SubmitClient`, а также операции с ними и графом карточек. В `TaskService` POST сохраняет БО, а на пути PATCH `PartUpdateService` после сохранения БО отдельно вызывает `merge` карточек.
 
