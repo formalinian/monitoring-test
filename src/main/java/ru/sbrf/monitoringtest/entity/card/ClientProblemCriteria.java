@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.card;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -17,6 +16,5 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class ClientProblemCriteria extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "client_id")
-    @JsonBackReference
     private Client client;
 }

@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.card;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -17,7 +16,6 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class DivisionInfo extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "client_id", nullable = false)
-    @JsonBackReference
     private Client client;
 
     private String divisionCode;

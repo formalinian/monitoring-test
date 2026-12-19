@@ -1,13 +1,9 @@
 package ru.sbrf.monitoringtest.entity.relation;
 
-import com.fasterxml.jackson.annotation.JsonMerge;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.sbrf.monitoringtest.entity.card.AdditionalCondition;
 import ru.sbrf.monitoringtest.entity.card.LoanAgreement;
 
 public interface HasAdditionalCondition extends HasLoanAgreement {
-    @JsonProperty("additionalCondition")
-    @JsonMerge
     AdditionalCondition getAdditionalCondition();
 
     void setAdditionalCondition(AdditionalCondition additionalCondition);

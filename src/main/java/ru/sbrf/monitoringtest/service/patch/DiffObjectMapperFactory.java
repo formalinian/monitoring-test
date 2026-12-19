@@ -12,6 +12,7 @@ public class DiffObjectMapperFactory implements ObjectMapperFactory {
     public ObjectMapper createMapper() {
         ObjectMapper diffObjectMapper = new ObjectMapper();
         diffObjectMapper.registerModule(new JavaTimeModule());
+        diffObjectMapper.registerModule(new JpaLinksModule());
         diffObjectMapper.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         diffObjectMapper.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
         diffObjectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);

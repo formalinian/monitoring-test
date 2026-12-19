@@ -2,6 +2,7 @@ package ru.sbrf.monitoringtest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -214,6 +215,29 @@ class MonitoringTaskFlowTests {
         incomplete.putArray("pledgeList").addObject().put("pledgeStatus", "NEW");
         assertThatThrownBy(() -> manager.getPatch(incomplete, incomplete))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("id").hasMessageContaining("pledgeList");
+    }
+
+    @Test
+    void bothMappersPreserveTheTaskContract() {
+        for (var input : List.of(mapper, new DiffObjectMapperFactory().createMapper())) {
+            var task = new SubmitClient();
+            task.setClient(clientFixture);
+            var json = input.valueToTree(task);
+            assertThat(json.path("taskCode").asText()).isEqualTo(SubmitClient.TASK_CODE);
+            assertThat(json.has("updatableCards")).isFalse();
+            assertThat(json.path("monitoringCard")).isEqualTo(json.path("client"));
+            assertThat(json.at("/client/loanAgreements/0").has("client")).isFalse();
+
+            assertRequiredCard(input, SubmitClient.class, "client");
+            assertRequiredCard(input, SubsidyProgramMonitoring.class, "loanAgreement");
+            assertRequiredCard(input, AdditionalConditionMonitoringTask.class, "additionalCondition");
+        }
+    }
+
+    private void assertRequiredCard(ObjectMapper input, Class<?> type, String card) {
+        var properties = input.getDeserializationConfig().introspect(input.constructType(type)).findProperties();
+        assertThat(properties).filteredOn(BeanPropertyDefinition::isRequired)
+                .extracting(BeanPropertyDefinition::getName).containsExactly(card);
     }
 
     @Test

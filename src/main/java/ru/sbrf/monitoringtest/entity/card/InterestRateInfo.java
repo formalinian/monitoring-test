@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.card;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -19,7 +18,6 @@ import java.math.BigDecimal;
 public class InterestRateInfo extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "loan_agreement_id", nullable = false)
-    @JsonBackReference
     private LoanAgreement loanAgreement;
 
     private BigDecimal interestRate;

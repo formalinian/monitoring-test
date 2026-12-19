@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.task;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -17,7 +16,6 @@ import ru.sbrf.monitoringtest.entity.BaseEntity;
 public class SubsidyProgramAction extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "subsidy_program_monitoring_id", nullable = false)
-    @JsonBackReference
     private SubsidyProgramMonitoring subsidyProgramMonitoring;
 
     private String actionCode;

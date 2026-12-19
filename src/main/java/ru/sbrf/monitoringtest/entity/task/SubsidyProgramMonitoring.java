@@ -1,7 +1,5 @@
 package ru.sbrf.monitoringtest.entity.task;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -47,12 +45,10 @@ public class SubsidyProgramMonitoring extends BaseMonitoringTaskEntity<LoanAgree
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "loan_agreement_id")
-    @JsonProperty(required = true)
     private LoanAgreement loanAgreement;
 
     @OneToMany(mappedBy = "subsidyProgramMonitoring", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<SignalByCriteria> signalsByCriteria = new ArrayList<>();
 
     public void setSignalsByCriteria(List<SignalByCriteria> signalsByCriteria) {
@@ -62,7 +58,6 @@ public class SubsidyProgramMonitoring extends BaseMonitoringTaskEntity<LoanAgree
 
     @OneToMany(mappedBy = "subsidyProgramMonitoring", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<SubsidyProgramAction> subsidyProgramActions = new ArrayList<>();
 
     public void setSubsidyProgramActions(List<SubsidyProgramAction> subsidyProgramActions) {
@@ -71,7 +66,6 @@ public class SubsidyProgramMonitoring extends BaseMonitoringTaskEntity<LoanAgree
     }
 
     @OneToOne(mappedBy = "subsidyProgramMonitoring", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference
     private FinalChange finalChange;
 
     public void setFinalChange(FinalChange finalChange) {

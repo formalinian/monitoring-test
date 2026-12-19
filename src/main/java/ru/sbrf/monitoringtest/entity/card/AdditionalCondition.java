@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.card;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -27,7 +26,6 @@ import java.time.LocalDate;
 public class AdditionalCondition extends BaseMonitoringCardEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "loan_agreement_id")
-    @JsonBackReference
     private LoanAgreement loanAgreement;
 
     @Column(name = "point_agreement")

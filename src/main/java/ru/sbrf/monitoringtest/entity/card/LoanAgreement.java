@@ -1,7 +1,5 @@
 package ru.sbrf.monitoringtest.entity.card;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,7 +33,6 @@ import java.util.Objects;
 public class LoanAgreement extends BaseMonitoringCardEntity {
     @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<SubsidyProgram> subsidyPrograms = new ArrayList<>();
 
     public SubsidyProgram addSubsidyProgram(SubsidyProgram subsidyProgram) {
@@ -52,12 +49,10 @@ public class LoanAgreement extends BaseMonitoringCardEntity {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "client_id")
-    @JsonBackReference
     private Client client;
 
     @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<OverdraftLimitPeriod> overdraftLimitPeriodList = new ArrayList<>();
 
     public void setOverdraftLimitPeriodList(List<OverdraftLimitPeriod> overdraftLimitPeriodList) {
@@ -66,7 +61,6 @@ public class LoanAgreement extends BaseMonitoringCardEntity {
     }
 
     @OneToOne(mappedBy = "loanAgreement", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference
     private InterestRateInfo interestRateInfo;
 
     public void setInterestRateInfo(InterestRateInfo interestRateInfo) {
@@ -78,7 +72,6 @@ public class LoanAgreement extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<InterestRateAccount> interestRateAccounts = new ArrayList<>();
 
     public void setInterestRateAccounts(List<InterestRateAccount> interestRateAccounts) {
@@ -88,7 +81,6 @@ public class LoanAgreement extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<PolicyData> policyDatas = new ArrayList<>();
 
     public void setPolicyDatas(List<PolicyData> policyDatas) {
@@ -98,7 +90,6 @@ public class LoanAgreement extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "loanAgreement", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<AdditionalCondition> additionalConditions = new ArrayList<>();
 
     public void setAdditionalConditions(List<AdditionalCondition> additionalConditions) {

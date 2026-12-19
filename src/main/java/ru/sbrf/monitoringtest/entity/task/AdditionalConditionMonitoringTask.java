@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.task;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -36,7 +35,6 @@ public class AdditionalConditionMonitoringTask extends BaseMonitoringTaskEntity<
     public static final String TASK_CODE = "ADDITIONAL_CONDITION_MONITORING";
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JsonProperty(required = true)
     @JoinColumn(name = "additional_condition_id")
     private AdditionalCondition additionalCondition;
 

@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.task;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -32,7 +31,6 @@ public class SubmitClient extends BaseMonitoringTaskEntity<Client> implements Ha
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "client_id")
-    @JsonProperty(required = true)
     private Client client;
 
     @Column(name = "submit_source")

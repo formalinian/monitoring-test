@@ -1,6 +1,5 @@
 package ru.sbrf.monitoringtest.entity.card;
 
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,7 +34,6 @@ public class Client extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "client", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     @Builder.Default
-    @JsonManagedReference
     private List<AlternativeEpk> alternativeEpkList = new ArrayList<>();
 
     @Column(name = "crm_id")
@@ -70,7 +68,6 @@ public class Client extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "client", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<Consent> consents = new ArrayList<>();
 
     public void setConsents(List<Consent> consents) {
@@ -80,7 +77,6 @@ public class Client extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "client", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<LoanAgreement> loanAgreements = new ArrayList<>();
 
     public LoanAgreement addLoanAgreement(LoanAgreement loanAgreement) {
@@ -91,7 +87,6 @@ public class Client extends BaseMonitoringCardEntity {
 
     @OneToMany(mappedBy = "client", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
-    @JsonManagedReference
     private List<ClientProblemCriteria> clientProblemCriteriaList = new ArrayList<>();
 
     public void setClientProblemCriteriaList(List<ClientProblemCriteria> clientProblemCriteriaList) {
@@ -100,7 +95,6 @@ public class Client extends BaseMonitoringCardEntity {
     }
 
     @OneToOne(mappedBy = "client", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference
     private DivisionInfo divisionInfo;
 
     public void setDivisionInfo(DivisionInfo divisionInfo) {

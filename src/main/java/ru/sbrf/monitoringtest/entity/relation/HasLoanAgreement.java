@@ -1,13 +1,9 @@
 package ru.sbrf.monitoringtest.entity.relation;
 
-import com.fasterxml.jackson.annotation.JsonMerge;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.sbrf.monitoringtest.entity.card.Client;
 import ru.sbrf.monitoringtest.entity.card.LoanAgreement;
 
 public interface HasLoanAgreement extends HasClient {
-    @JsonProperty("loanAgreement")
-    @JsonMerge
     LoanAgreement getLoanAgreement();
 
     void setLoanAgreement(LoanAgreement loanAgreement);

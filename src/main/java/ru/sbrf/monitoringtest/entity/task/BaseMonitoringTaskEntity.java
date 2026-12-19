@@ -1,9 +1,5 @@
 package ru.sbrf.monitoringtest.entity.task;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonMerge;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.MappedSuperclass;
 import jakarta.persistence.Transient;
@@ -27,7 +23,6 @@ import java.util.List;
 @SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-@JsonIgnoreProperties({"hibernateLazyInitializer"})
 public abstract class BaseMonitoringTaskEntity<T extends BaseMonitoringCardEntity> extends BaseEntity {
     @Transient
     @Builder.Default
@@ -47,14 +42,10 @@ public abstract class BaseMonitoringTaskEntity<T extends BaseMonitoringCardEntit
 
     public abstract void setMonitoringCard(T cardEntity);
 
-    @JsonProperty("monitoringCard")
-    @JsonMerge
     public abstract T getMonitoringCard();
 
-    @JsonProperty("taskCode")
     public abstract String getTaskCode();
 
-    @JsonIgnore
     public List<? extends BaseMonitoringCardEntity> getUpdatableCards() {
         if (this instanceof HasClient clientTask) {
             return List.of(clientTask.getClient());
@@ -62,7 +53,6 @@ public abstract class BaseMonitoringTaskEntity<T extends BaseMonitoringCardEntit
         return List.of(getMonitoringCard());
     }
 
-    @JsonIgnore
     public SearchIdentifiers toSearchIdentifiers() {
         SearchIdentifiers searchIdentifiers = new SearchIdentifiers();
         if (this instanceof HasClient clientTask) {
