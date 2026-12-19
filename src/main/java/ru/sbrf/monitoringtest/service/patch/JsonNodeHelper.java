@@ -154,8 +154,12 @@ public class JsonNodeHelper {
                 for (Iterator<Map.Entry<String, JsonNode>> it = items.fields(); it.hasNext(); ) {
                     Map.Entry<String, JsonNode> entry = it.next();
                     if (node.get(IS_OBJECT_ARRAY_NODE_FLAG).asBoolean()) {
+                        checkWrapperKey(entry.getKey(), entry.getValue());
                         restoredArray.add(unwrapById(entry.getValue()));
                     } else {
+                        if (!entry.getValue().isArray()) {
+                            throw new IllegalArgumentException("Некорректная обёртка массива " + entry.getKey());
+                        }
                         restoredArray = (ArrayNode) entry.getValue();
                     }
                 }
@@ -167,6 +171,7 @@ public class JsonNodeHelper {
                 String fieldName = entry.getKey();
                 JsonNode value = entry.getValue();
                 if (fieldName.startsWith(KEY_PREFIX_IN_WRAPPER)) {
+                    checkWrapperKey(fieldName, value);
                     JsonNode restoredValue = unwrapById(value);
                     restoredObject.setAll((ObjectNode) restoredValue);
                 } else {
@@ -176,5 +181,12 @@ public class JsonNodeHelper {
             return restoredObject;
         }
         return node;
+    }
+
+    private void checkWrapperKey(String key, JsonNode value) {
+        JsonNode id = value.required(ID_FIELD_NAME_IN_OBJECT);
+        if (id.isNull() ? !key.startsWith(KEY_PREFIX_IN_WRAPPER + "new_") : !key.equals(getWrapperKey(value))) {
+            throw new IllegalArgumentException("Ключ не соответствует id объекта " + key);
+        }
     }
 }

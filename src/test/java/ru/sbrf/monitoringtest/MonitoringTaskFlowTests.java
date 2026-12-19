@@ -187,6 +187,84 @@ class MonitoringTaskFlowTests {
     }
 
     @Test
+    void patchInsertsNewChildrenWithTheirImmediateOwners() {
+        String code = SubsidyProgramMonitoring.TASK_CODE;
+        UUID taskId = id(manager.create(request(code, "loanAgreement", loanId)));
+        var before = get(code, taskId);
+        var after = before.deepCopy();
+        var signal = addChild(after, "signalsByCriteria");
+        var action = addChild(after, "subsidyProgramActions");
+        var finalChange = after.putObject("finalChange").put("id", UUID.randomUUID().toString());
+
+        var client = (ObjectNode) after.get("client");
+        var consent = addChild(client, "consents");
+        var criteria = addChild(client, "clientProblemCriteriaList");
+        var alternativeEpk = addChild(client, "alternativeEpkList");
+        var division = client.putObject("divisionInfo").put("id", UUID.randomUUID().toString());
+        var loan = addChild(client, "loanAgreements");
+
+        var condition = addChild(loan, "additionalConditions");
+        var program = addChild(loan, "subsidyPrograms");
+        var period = addChild(loan, "overdraftLimitPeriodList");
+        var account = addChild(loan, "interestRateAccounts");
+        var policy = addChild(loan, "policyDatas");
+        var rate = loan.putObject("interestRateInfo").put("id", UUID.randomUUID().toString());
+
+        patch(code, taskId, before, after);
+
+        assertOwner("signal_by_criteria", "subsidy_program_monitoring_id", signal, taskId);
+        assertOwner("subsidy_program_action", "subsidy_program_monitoring_id", action, taskId);
+        assertOwner("final_change", "subsidy_program_monitoring_id", finalChange, taskId);
+
+        assertOwner("consent", "client_id", consent, clientId);
+        assertOwner("client_problem_criteria", "client_id", criteria, clientId);
+        assertOwner("alternative_epk", "client_id", alternativeEpk, clientId);
+        assertOwner("division_info", "client_id", division, clientId);
+        assertOwner("loan_agreement", "client_id", loan, clientId);
+
+        assertOwner("additional_condition", "loan_agreement_id", condition, id(loan));
+        assertOwner("subsidy_program", "loan_agreement_id", program, id(loan));
+        assertOwner("overdraft_limit_period", "loan_agreement_id", period, id(loan));
+        assertOwner("interest_rate_account", "loan_agreement_id", account, id(loan));
+        assertOwner("policy_data", "loan_agreement_id", policy, id(loan));
+        assertOwner("interest_rate_info", "loan_agreement_id", rate, id(loan));
+    }
+
+    private static ObjectNode addChild(ObjectNode parent, String collection) {
+        return parent.withArray(collection).addObject().put("id", UUID.randomUUID().toString());
+    }
+
+    private void assertOwner(String table, String column, JsonNode child, UUID owner) {
+        String query = "select " + column + " from " + table + " where id = ?";
+        assertThat(jdbc.queryForObject(query, UUID.class, id(child))).as("%s.%s", table, column).isEqualTo(owner);
+    }
+
+    @Test
+    void explicitNullCollectionBecomesEmptyOnPostAndClearsRowsOnPatch() {
+        String code = SubsidyProgramMonitoring.TASK_CODE;
+        var create = request(code, "loanAgreement", loanId);
+        create.putNull("subsidyProgramActions");
+        create.putArray("signalsByCriteria").addObject().put("criteriaCode", "OLD");
+        var created = manager.create(create);
+        assertThat(created.get("subsidyProgramActions")).isEqualTo(mapper.createArrayNode());
+
+        UUID taskId = id(created);
+        var before = get(code, taskId);
+        UUID signalId = id(before.path("signalsByCriteria").get(0));
+        var after = before.deepCopy();
+        after.putNull("signalsByCriteria");
+        ((ObjectNode) after.get("client")).putNull("consents");
+        patch(code, taskId, before, after);
+
+        var saved = get(code, taskId);
+        assertThat(saved.get("signalsByCriteria")).isEqualTo(mapper.createArrayNode());
+        assertThat(saved.path("client").get("consents")).isEqualTo(mapper.createArrayNode());
+        assertThat(jdbc.queryForObject("select count(*) from signal_by_criteria where id = ?",
+                Integer.class, signalId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from consent where id = ?", Integer.class, consentId)).isZero();
+    }
+
+    @Test
     void rollsBackFlushedTaskIfMergingSharedCardsFails() {
         UUID taskId = id(manager.create(request(SubmitClient.TASK_CODE, "client", clientId)));
         manager.create(request(SubsidyProgramMonitoring.TASK_CODE, "loanAgreement", siblingLoanId));

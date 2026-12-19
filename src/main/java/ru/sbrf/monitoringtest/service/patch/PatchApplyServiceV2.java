@@ -26,6 +26,9 @@ public class PatchApplyServiceV2 {
     }
 
     public JsonNode applyPatch(Object source, Patch patch) {
+        if (source instanceof ObjectNode node) {
+            return applyPatch(node, patch);
+        }
         return applyPatch(source, patch, objectMapper);
     }
 
