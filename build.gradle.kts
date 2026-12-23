@@ -20,10 +20,14 @@ configurations {
 }
 
 repositories {
+	mavenLocal {
+		content { includeModule("ru.sbrf.sbof.mon", "prism-graphql") }
+	}
 	mavenCentral()
 }
 
 dependencies {
+	implementation("ru.sbrf.sbof.mon:prism-graphql:0.0.1")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-web")
 	implementation("com.flipkart.zjsonpatch:zjsonpatch:0.4.14")

@@ -2,10 +2,53 @@
 
 Java 17, Gradle 8.8, Spring Boot 3.5.16 и локальная H2 в памяти. Схема и демонстрационные карточки создаются при запуске. После остановки изменения в БД сбрасываются.
 
+## Сборка и запуск
+
+Перед первой сборкой и после изменений в `prism-graphql` опубликуйте стартер
+`ru.sbrf.sbof.mon:prism-graphql:0.0.1` в локальный репозиторий Maven
+(`~/.m2/repository` по умолчанию). Если `monitoring-module` и `monitoring-test`
+лежат рядом, выполните из корня `monitoring-test`
+
+```powershell
+.\gradlew.bat -p ..\monitoring-module :prism-graphql:publishToMavenLocal
+```
+
+Соберите и запустите стенд.
+
 ```powershell
 .\gradlew.bat clean build
 .\gradlew.bat bootRun
 ```
+
+## PRISM GraphQL
+
+Запрос `businessObject` возвращает один БО по коду типа задачи и UUID задачи.
+PRISM выбирает поля конкретного типа без явных фрагментов. Сначала создайте
+задачу из примера POST ниже, чтобы получить `$created.id` и `$code`.
+
+```powershell
+$query = @'
+query BusinessObject($taskCode: String!, $id: UUID!) {
+  businessObject(taskCode: $taskCode, id: $id) {
+    id
+    taskCode
+    taskStatus
+    additionalCondition {
+      conditionShortName
+      loanAgreement { agreementNumber }
+    }
+  }
+}
+'@
+$body = @{
+    query = $query
+    variables = @{ taskCode = $code; id = $created.id }
+} | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8080/graphql/prism' `
+    -ContentType 'application/json' -Body $body
+```
+
+Схема доступна по `GET /graphql/prism/schema`.
 
 ## Пример POST, GET и PATCH
 
