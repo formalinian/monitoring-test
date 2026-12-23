@@ -1,1 +1,1 @@
-rootProject.name = "monitoringtest"
+rootProject.name = "monitoring-test"
